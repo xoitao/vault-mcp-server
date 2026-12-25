@@ -23,13 +23,24 @@ def _load_dotenv() -> None:
             os.environ[key] = value
 
 
+def default_cache_dir() -> Path:
+    """Large Markdown notes belong on a data drive, not the system C: drive.
+
+    Windows with a D: drive -> D:/vault-mcp; otherwise ~/vault-mcp.
+    Each GitHub repo gets its own subdirectory named after the repo.
+    """
+    if os.name == "nt" and Path("D:/").is_dir():
+        return Path("D:/vault-mcp")
+    return Path.home() / "vault-mcp"
+
+
 @dataclass(frozen=True)
 class Config:
     vault_path: str | None = None
     github_repo: str | None = None
     github_token: str | None = None
     github_branch: str | None = None
-    cache_dir: Path = field(default_factory=lambda: Path.home() / ".cache" / "vault-mcp")
+    cache_dir: Path = field(default_factory=default_cache_dir)
     sync_ttl: int = 300
     excludes: tuple[str, ...] = ()
 
@@ -53,13 +64,16 @@ class Config:
             ttl = int(os.environ.get("VAULT_MCP_SYNC_TTL", "300"))
         except ValueError:
             ttl = 300
-        cache = os.environ.get("VAULT_MCP_CACHE_DIR", "").strip()
+        cache = (
+            os.environ.get("VAULT_DIR", "").strip()
+            or os.environ.get("VAULT_MCP_CACHE_DIR", "").strip()
+        )
         return cls(
             vault_path=os.environ.get("VAULT_PATH", "").strip() or None,
             github_repo=os.environ.get("GITHUB_REPO", "").strip() or None,
             github_token=os.environ.get("GITHUB_TOKEN", "").strip() or None,
             github_branch=os.environ.get("GITHUB_BRANCH", "").strip() or None,
-            cache_dir=Path(cache).expanduser() if cache else Path.home() / ".cache" / "vault-mcp",
+            cache_dir=Path(cache).expanduser() if cache else default_cache_dir(),
             sync_ttl=max(0, ttl),
             excludes=excludes,
         )
