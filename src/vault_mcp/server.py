@@ -11,6 +11,7 @@ from __future__ import annotations
 import argparse
 import json
 import sys
+from dataclasses import replace
 from pathlib import Path
 
 try:  # mcp 2.x
@@ -27,12 +28,15 @@ mcp = FastMCP("vault-mcp")
 _config: Config | None = None
 _source: NoteSource | None = None
 _cache_dir_override: str | None = None
+_vault_path_override: str | None = None
 
 
 def _get_source() -> NoteSource:
     global _source, _config
     if _source is None:
         _config = Config.from_env()
+        if _vault_path_override:
+            _config = replace(_config, vault_path=_vault_path_override)
         cache_dir = Path(_cache_dir_override).expanduser() if _cache_dir_override else _config.cache_dir
         if _config.mode == "local":
             _source = LocalSource(_config.vault_path, _config.excludes)
@@ -46,7 +50,13 @@ def _get_source() -> NoteSource:
                 excludes=_config.excludes,
             )
         else:
-            raise SourceError("Configure VAULT_PATH or GITHUB_REPO + GITHUB_TOKEN (see .env.example)")
+            raise SourceError(
+                "No knowledge base configured. Set VAULT_PATH (local folder) or "
+                "GITHUB_REPO + GITHUB_TOKEN (GitHub mode). For a quick terminal check, run: "
+                'vault-mcp --check --vault-path "C:\\path\\to\\your\\notes". '
+                "Note: env vars set inside an Agent client's MCP form only apply to that client, "
+                "not to your terminal."
+            )
     return _source
 
 
@@ -90,7 +100,7 @@ def list_notes(prefix: str = "") -> str:
 
 
 def main() -> None:
-    global _cache_dir_override
+    global _cache_dir_override, _vault_path_override
     parser = argparse.ArgumentParser(description="Generic Markdown knowledge base MCP server")
     parser.add_argument("--check", action="store_true", help="Verify config and data source, then exit")
     parser.add_argument("--sync", action="store_true", help="Force an incremental GitHub sync, then exit")
@@ -101,8 +111,15 @@ def main() -> None:
         help="Where to store GitHub knowledge base cache (default: D:/vault-mcp on Windows, ~/vault-mcp otherwise); "
         "each repo gets its own subdirectory named after the repo",
     )
+    parser.add_argument(
+        "--vault-path",
+        dest="vault_path",
+        default=None,
+        help="Local knowledge base folder (overrides VAULT_PATH, useful with --check)",
+    )
     args = parser.parse_args()
     _cache_dir_override = args.vault_dir
+    _vault_path_override = args.vault_path
 
     if args.check or args.sync:
         try:
@@ -112,11 +129,15 @@ def main() -> None:
             else:
                 src.sync()
             notes = src.list_notes()
-            info = {"mode": _config.mode, "note_count": len(notes)}
-            if _config.mode == "github":
+            info: dict[str, object] = {"mode": _config.mode, "note_count": len(notes)}
+            if _config.mode == "local":
+                info["vault_path"] = str(src.root())
+            elif _config.mode == "github":
                 info["cache_dir"] = str(src.root().parent)
+            if not notes:
+                info["warning"] = "No .md files found in the configured knowledge base"
             print(json.dumps(info, ensure_ascii=False))
-        except SourceError as exc:
+        except Exception as exc:  # noqa: BLE001 - CLI diagnostics should be readable, not tracebacks
             print(f"Error: {exc}", file=sys.stderr)
             raise SystemExit(1)
         return
