@@ -89,7 +89,7 @@ vault-mcp --check --vault-path "C:\path\to\your\notes"
 | 环境变量 | 值 |
 | --- | --- |
 | `GITHUB_REPO` | `你的用户名/仓库名`，如 `yourname/your-knowledge-base` |
-| `GITHUB_TOKEN` | 上面生成的只读 token |
+| `GITHUB_TOKEN` | 上面生成的只读 token（**私有仓库必填；公开仓库可不填**） |
 
 可选变量：
 
