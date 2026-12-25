@@ -1,0 +1,87 @@
+"""Offline unit tests: no network, no personal data."""
+
+from __future__ import annotations
+
+import base64
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+
+from vault_mcp.search import build_index, parse_frontmatter, search_notes
+from vault_mcp.source import GitHubSource, LocalSource, SourceError
+
+
+def test_frontmatter_and_search():
+    a = '---\ntitle: Sleep Log\ntags: [health, sleep]\n---\n# Sleep\nWent to bed at 00:09, deep sleep 180 min.\nSee [[Strength Log]].\n'
+    b = '---\ntitle: Strength Log\ntags: [health, training]\n---\n# Strength\nSquat 50kg, row 45kg.\n'
+    idx = build_index([("health/sleep.md", a), ("health/strength.md", b)])
+    assert parse_frontmatter(a)[0]["title"] == "Sleep Log"
+    hits = search_notes(idx, "sleep")
+    assert hits[0]["path"] == "health/sleep.md"
+    assert hits[0]["score"] >= 6
+    assert search_notes(idx, "squat 50kg")[0]["path"] == "health/strength.md"
+    assert search_notes(idx, "") == []
+
+
+def test_local_source_and_excludes(tmp_path: Path):
+    (tmp_path / "a.md").write_text("# A\nhello world\n", encoding="utf-8")
+    secret = tmp_path / "private"
+    secret.mkdir()
+    (secret / "keys.md").write_text("TOP SECRET", encoding="utf-8")
+    src = LocalSource(tmp_path, excludes=("private/",))
+    assert src.list_notes() == ["a.md"]
+    assert src.read_note("a.md").startswith("# A")
+    try:
+        src.read_note("../outside.md")
+        raise AssertionError("expected traversal error")
+    except SourceError:
+        pass
+    try:
+        src.read_note("private/keys.md")
+        raise AssertionError("expected exclude error")
+    except SourceError:
+        pass
+
+
+def test_github_incremental_sync(tmp_path: Path, monkeypatch):
+    files = {"README.md": "# Home\n", "notes/a.md": "# A\nfoo\n"}
+    shas = {p: "sha-" + str(i + 1) for i, p in enumerate(files)}
+    calls: list[str] = []
+
+    src = GitHubSource("demo/notes", "fake-token", tmp_path, branch="main", ttl=0)
+
+    def fake_api(path: str):
+        calls.append(path)
+        if "/git/trees/" in path:
+            return {"truncated": False, "tree": [{"type": "blob", "path": p, "sha": s} for p, s in shas.items()]}
+        if "/git/blobs/" in path:
+            sha = path.rsplit("/", 1)[-1]
+            name = next(p for p, s in shas.items() if s == sha)
+            return {"encoding": "base64", "content": base64.b64encode(files[name].encode()).decode()}
+        raise AssertionError(path)
+
+    monkeypatch.setattr(src, "_api", fake_api)
+    src.sync(force=True)
+    assert src.list_notes() == ["README.md", "notes/a.md"]
+    assert src.read_note("notes/a.md") == "# A\nfoo\n"
+    first_calls = len(calls)
+
+    # Second sync: no changes -> tree only, no blob downloads.
+    src.sync(force=True)
+    assert len(calls) - first_calls == 1
+
+    # Third sync: one file changed -> only that blob downloaded, stale file removed.
+    del files["README.md"]
+    del shas["README.md"]
+    files["notes/a.md"] = "# A\nbar\n"
+    shas["notes/a.md"] = "sha-new"
+    src.sync(force=True)
+    assert src.list_notes() == ["notes/a.md"]
+    assert src.read_note("notes/a.md") == "# A\nbar\n"
+
+
+if __name__ == "__main__":
+    import pytest
+
+    raise SystemExit(pytest.main([__file__, "-q"]))
