@@ -83,6 +83,40 @@ def test_github_incremental_sync(tmp_path: Path, monkeypatch):
     assert src.read_note("notes/a.md") == "# A\nbar\n"
 
 
+def test_local_config_and_check(tmp_path: Path, monkeypatch, capsys):
+    (tmp_path / "note.md").write_text("# Note\n", encoding="utf-8")
+    monkeypatch.setenv("VAULT_PATH", f'"{tmp_path}"')
+    monkeypatch.delenv("GITHUB_REPO", raising=False)
+    assert Config.from_env().vault_path == str(tmp_path)
+
+    from vault_mcp import server
+
+    monkeypatch.setattr(server, "_source", None)
+    monkeypatch.setattr(server, "_config", None)
+    monkeypatch.setattr(server, "_vault_path_override", None)
+    monkeypatch.setattr(server, "_cache_dir_override", None)
+    monkeypatch.setattr(sys, "argv", ["vault-mcp", "--check"])
+    server.main()
+    out = capsys.readouterr().out.strip()
+    assert '"mode": "local"' in out and '"note_count": 1' in out
+
+    # Explicit --vault-path override also works with --check
+    monkeypatch.delenv("VAULT_PATH", raising=False)
+    monkeypatch.setattr(server, "_source", None)
+    monkeypatch.setattr(sys, "argv", ["vault-mcp", "--check", "--vault-path", str(tmp_path)])
+    server.main()
+    assert '"note_count": 1' in capsys.readouterr().out.strip()
+
+
+def test_swallowed_backslash_hint(tmp_path: Path):
+    src = LocalSource("C:Usersdemo/notes")
+    try:
+        src.list_notes()
+        raise AssertionError("expected SourceError")
+    except SourceError as exc:
+        assert "backslashes were swallowed" in str(exc)
+
+
 def test_cache_dir_config(monkeypatch):
     assert default_cache_dir().name == "vault-mcp"
     monkeypatch.setenv("VAULT_DIR", str(Path("D:/custom-vault")))
