@@ -117,6 +117,19 @@ def test_swallowed_backslash_hint(tmp_path: Path):
         assert "backslashes were swallowed" in str(exc)
 
 
+def test_public_repo_without_token(monkeypatch):
+    src = GitHubSource("demo/public", "", Path("D:/unused-cache"), ttl=0)
+    seen: list[str] = []
+
+    def fake_api(path: str):
+        seen.append(path)
+        return {"truncated": False, "tree": []}
+
+    monkeypatch.setattr(src, "_api", fake_api)
+    src.sync(force=True)
+    assert seen == ["/repos/demo/public", "/repos/demo/public/git/trees/main?recursive=1"]
+
+
 def test_cache_dir_config(monkeypatch):
     assert default_cache_dir().name == "vault-mcp"
     monkeypatch.setenv("VAULT_DIR", str(Path("D:/custom-vault")))
