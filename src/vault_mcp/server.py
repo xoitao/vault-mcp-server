@@ -11,6 +11,7 @@ from __future__ import annotations
 import argparse
 import json
 import sys
+from pathlib import Path
 
 try:  # mcp 2.x
     from mcp.server.mcpserver import MCPServer as FastMCP
@@ -25,19 +26,21 @@ mcp = FastMCP("vault-mcp")
 
 _config: Config | None = None
 _source: NoteSource | None = None
+_cache_dir_override: str | None = None
 
 
 def _get_source() -> NoteSource:
     global _source, _config
     if _source is None:
         _config = Config.from_env()
+        cache_dir = Path(_cache_dir_override).expanduser() if _cache_dir_override else _config.cache_dir
         if _config.mode == "local":
             _source = LocalSource(_config.vault_path, _config.excludes)
         elif _config.mode == "github":
             _source = GitHubSource(
                 repo=_config.github_repo,
                 token=_config.github_token,
-                cache_dir=_config.cache_dir,
+                cache_dir=cache_dir,
                 branch=_config.github_branch,
                 ttl=_config.sync_ttl,
                 excludes=_config.excludes,
@@ -87,10 +90,19 @@ def list_notes(prefix: str = "") -> str:
 
 
 def main() -> None:
+    global _cache_dir_override
     parser = argparse.ArgumentParser(description="Generic Markdown knowledge base MCP server")
     parser.add_argument("--check", action="store_true", help="Verify config and data source, then exit")
     parser.add_argument("--sync", action="store_true", help="Force an incremental GitHub sync, then exit")
+    parser.add_argument(
+        "--vault-dir",
+        dest="vault_dir",
+        default=None,
+        help="Where to store GitHub knowledge base cache (default: D:/vault-mcp on Windows, ~/vault-mcp otherwise); "
+        "each repo gets its own subdirectory named after the repo",
+    )
     args = parser.parse_args()
+    _cache_dir_override = args.vault_dir
 
     if args.check or args.sync:
         try:
@@ -100,7 +112,10 @@ def main() -> None:
             else:
                 src.sync()
             notes = src.list_notes()
-            print(json.dumps({"mode": _config.mode, "note_count": len(notes)}, ensure_ascii=False))
+            info = {"mode": _config.mode, "note_count": len(notes)}
+            if _config.mode == "github":
+                info["cache_dir"] = str(src.root().parent)
+            print(json.dumps(info, ensure_ascii=False))
         except SourceError as exc:
             print(f"Error: {exc}", file=sys.stderr)
             raise SystemExit(1)
