@@ -51,8 +51,10 @@ python -m pip install .
 ### 验证安装
 
 ```bash
-vault-mcp --check
+vault-mcp --check --vault-path "C:\path\to\your\notes"
 ```
+
+`--check` 是直接指定本地知识库目录做自检，不需要先配环境变量。**注意**：在 Agent 客户端 MCP 表单里填的环境变量只作用于那个客户端，不会写进系统环境，所以新开终端直接敲 `vault-mcp --check` 仍会提示未配置；想用环境变量自检，需在当前终端临时设置（cmd：`set VAULT_PATH=...`，PowerShell：`$env:VAULT_PATH="..."`）。
 
 > **Windows 提示「'vault-mcp' 不是内部或外部命令」**：说明 Python 的 `Scripts` 目录不在 PATH 里。先找到它（常见如 `C:\Users\你的用户名\AppData\Local\Programs\Python\Python313\Scripts` 或 `D:\work\Python\Python313\Scripts`），临时验证可在当前终端执行：
 > ```powershell
@@ -113,9 +115,10 @@ vault-mcp --check
 ### 命令行自检
 
 ```bash
-vault-mcp --check            # 检查配置并统计可读到的笔记数
+vault-mcp --check --vault-path "C:\path\to\your\notes"  # 本地模式自检（推荐，免配环境变量）
+vault-mcp --check            # 按 VAULT_PATH / GITHUB_REPO 环境变量自检
 vault-mcp --sync             # GitHub 模式下强制增量同步一次
-vault-mcp --check --vault-dir "D:\vault-mcp"   # 指定知识库存放位置
+vault-mcp --check --vault-dir "D:\vault-mcp"   # 指定 GitHub 模式的本地存放位置
 ```
 
 ---
@@ -226,7 +229,7 @@ vault-mcp --check --vault-dir "D:\vault-mcp"   # 指定知识库存放位置
 | --- | --- |
 | `vault-mcp` 提示找不到命令 | Python `Scripts` 目录不在 PATH，见第二节末尾；或改用完整 Python 路径启动 |
 | MCP 显示 0 个工具 / 启动失败 | 先终端跑 `vault-mcp --check`，确认配置与笔记数正常；再重启 Agent 客户端 |
-| `--check` 报 `Configure VAULT_PATH or GITHUB_REPO + GITHUB_TOKEN` | 环境变量没生效，检查 JSON 的 `env` 字段或 `.env` 文件 |
+| `--check` 报 `No knowledge base configured` / `Configure VAULT_PATH...` | 终端里没设环境变量（Agent 表单里的 env 不作用于终端）；用 `vault-mcp --check --vault-path "库路径"` 直接自检，或在当前终端设置 `VAULT_PATH` |
 | GitHub 模式报 401 | token 无效或已撤销，重新生成只读 PAT |
 | GitHub 模式报 404 | `GITHUB_REPO` 拼写错误、token 没被授权访问该私有仓库 |
 | 搜不到某篇笔记 | 确认它是 `.md` 文件、不在 `VAULT_MCP_EXCLUDE` 里；GitHub 模式可跑 `vault-mcp --sync` 刷新缓存 |
