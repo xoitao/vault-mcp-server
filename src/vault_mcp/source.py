@@ -10,10 +10,16 @@ from __future__ import annotations
 import base64
 import json
 import os
+import ssl
 import time
 import urllib.error
 import urllib.parse
 import urllib.request
+
+try:  # certifi is optional; when present it avoids Windows system-CA quirks
+    import certifi
+except ImportError:  # pragma: no cover
+    certifi = None
 from abc import ABC, abstractmethod
 from pathlib import Path
 
@@ -101,8 +107,7 @@ class GitHubSource(NoteSource):
         if "/" not in repo:
             raise SourceError("GITHUB_REPO must be in 'owner/repo' format")
         self.owner, self.name = repo.split("/", 1)
-        if not token:
-            raise SourceError("GITHUB_TOKEN is required for GitHub mode")
+        # Token is required for private repos, optional for public ones.
         self.token = token
         self.branch = branch
         self.ttl = ttl
@@ -110,37 +115,49 @@ class GitHubSource(NoteSource):
         self._files_dir = self._cache_root / "files"
         self._manifest_path = self._cache_root / "manifest.json"
         self._last_sync = 0.0
-        self._opener_direct = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+        # OpenSSL 3.5 / TLS 1.3 can hit UNEXPECTED_EOF_WHILE_READING behind some
+        # networks; cap a preferred transport at TLS 1.2 and keep default ones
+        # as fallbacks so GitHub API stays reachable across environments.
+        ctx = ssl.create_default_context(cafile=certifi.where()) if certifi else ssl.create_default_context()
+        ctx.maximum_version = ssl.TLSVersion.TLSv1_2
+        no_proxy = urllib.request.ProxyHandler({})
+        self._openers = [
+            urllib.request.build_opener(no_proxy, urllib.request.HTTPSHandler(context=ctx)),
+            urllib.request.build_opener(no_proxy),
+        ]
         proxy = os.environ.get("HTTPS_PROXY") or os.environ.get("https_proxy")
-        self._opener_proxy = (
-            urllib.request.build_opener(urllib.request.ProxyHandler({"http": proxy, "https": proxy}))
-            if proxy
-            else None
-        )
+        if proxy:
+            via_proxy = urllib.request.ProxyHandler({"http": proxy, "https": proxy})
+            self._openers.extend(
+                [
+                    urllib.request.build_opener(via_proxy, urllib.request.HTTPSHandler(context=ctx)),
+                    urllib.request.build_opener(via_proxy),
+                ]
+            )
 
     def root(self) -> Path:
         return self._files_dir
 
     def _api(self, path: str) -> dict:
         req = urllib.request.Request(self.API + path, method="GET")
-        req.add_header("Authorization", "Bearer " + self.token)
+        if self.token:
+            req.add_header("Authorization", "Bearer " + self.token)
         req.add_header("Accept", "application/vnd.github+json")
         req.add_header("User-Agent", "vault-mcp-server")
         req.add_header("X-GitHub-Api-Version", "2022-11-28")
-        openers = [self._opener_direct]
-        if self._opener_proxy is not None:
-            openers.append(self._opener_proxy)
         last_err: Exception | None = None
-        for opener in openers:
-            try:
-                with opener.open(req, timeout=60) as resp:
-                    return json.loads(resp.read().decode("utf-8", "replace"))
-            except urllib.error.HTTPError as exc:
-                # HTTP errors are authoritative (401/403/404), no proxy retry.
-                raise SourceError(f"GitHub API error {exc.code} on {path}") from None
-            except urllib.error.URLError as exc:
-                last_err = exc
-                continue
+        # Retry once across all transports to absorb transient SSL/proxy hiccups.
+        for _ in range(2):
+            for opener in self._openers:
+                try:
+                    with opener.open(req, timeout=60) as resp:
+                        return json.loads(resp.read().decode("utf-8", "replace"))
+                except urllib.error.HTTPError as exc:
+                    # HTTP errors are authoritative (401/403/404), no transport retry.
+                    raise SourceError(f"GitHub API error {exc.code} on {path}") from None
+                except (urllib.error.URLError, OSError) as exc:
+                    last_err = exc
+                    continue
         raise SourceError(f"Cannot reach GitHub API: {last_err}")
 
     def _load_manifest(self) -> dict:
