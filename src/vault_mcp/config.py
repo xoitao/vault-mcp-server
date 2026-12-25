@@ -12,7 +12,11 @@ def _load_dotenv() -> None:
     env_path = Path.cwd() / ".env"
     if not env_path.is_file():
         return
-    for raw in env_path.read_text(encoding="utf-8").splitlines():
+    try:
+        lines = env_path.read_text(encoding="utf-8", errors="replace").splitlines()
+    except OSError:
+        return
+    for raw in lines:
         line = raw.strip()
         if not line or line.startswith("#") or "=" not in line:
             continue
@@ -68,8 +72,9 @@ class Config:
             os.environ.get("VAULT_DIR", "").strip()
             or os.environ.get("VAULT_MCP_CACHE_DIR", "").strip()
         )
+        vault_path = os.environ.get("VAULT_PATH", "").strip().strip('"').strip("'").strip() or None
         return cls(
-            vault_path=os.environ.get("VAULT_PATH", "").strip() or None,
+            vault_path=vault_path,
             github_repo=os.environ.get("GITHUB_REPO", "").strip() or None,
             github_token=os.environ.get("GITHUB_TOKEN", "").strip() or None,
             github_branch=os.environ.get("GITHUB_BRANCH", "").strip() or None,
