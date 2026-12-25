@@ -99,7 +99,7 @@ class GitHubSource(NoteSource):
         self.token = token
         self.branch = branch
         self.ttl = ttl
-        self._cache_root = Path(cache_dir).expanduser() / f"{self.owner}__{self.name}"
+        self._cache_root = Path(cache_dir).expanduser() / self.name
         self._files_dir = self._cache_root / "files"
         self._manifest_path = self._cache_root / "manifest.json"
         self._last_sync = 0.0
