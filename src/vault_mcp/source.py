@@ -45,7 +45,14 @@ class NoteSource(ABC):
     def list_notes(self) -> list[str]:
         root = self.root()
         if not root.is_dir():
-            raise SourceError(f"Note root does not exist: {root}")
+            hint = ""
+            raw = str(root)
+            if len(raw) > 2 and raw[1] == ":" and raw[2] not in ("/", "\\"):
+                hint = (
+                    "  Windows path looks like its backslashes were swallowed "
+                    "(e.g. 'C:Users...'); use forward slashes or double backslashes in JSON."
+                )
+            raise SourceError(f"Note root does not exist: {root}.{hint}")
         result: list[str] = []
         for p in root.rglob("*.md"):
             rel = p.relative_to(root).as_posix()
