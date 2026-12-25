@@ -8,6 +8,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
+from vault_mcp.config import Config, default_cache_dir
 from vault_mcp.search import build_index, parse_frontmatter, search_notes
 from vault_mcp.source import GitHubSource, LocalSource, SourceError
 
@@ -50,6 +51,7 @@ def test_github_incremental_sync(tmp_path: Path, monkeypatch):
     calls: list[str] = []
 
     src = GitHubSource("demo/notes", "fake-token", tmp_path, branch="main", ttl=0)
+    assert src.root().parent == tmp_path / "notes"  # cache dir uses repo name
 
     def fake_api(path: str):
         calls.append(path)
@@ -79,6 +81,15 @@ def test_github_incremental_sync(tmp_path: Path, monkeypatch):
     src.sync(force=True)
     assert src.list_notes() == ["notes/a.md"]
     assert src.read_note("notes/a.md") == "# A\nbar\n"
+
+
+def test_cache_dir_config(monkeypatch):
+    assert default_cache_dir().name == "vault-mcp"
+    monkeypatch.setenv("VAULT_DIR", str(Path("D:/custom-vault")))
+    monkeypatch.delenv("VAULT_MCP_CACHE_DIR", raising=False)
+    assert Config.from_env().cache_dir == Path("D:/custom-vault")
+    monkeypatch.setenv("VAULT_MCP_CACHE_DIR", str(Path("D:/legacy-vault")))
+    assert Config.from_env().cache_dir == Path("D:/custom-vault")  # VAULT_DIR wins
 
 
 if __name__ == "__main__":
