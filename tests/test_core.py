@@ -117,8 +117,8 @@ def test_swallowed_backslash_hint(tmp_path: Path):
         assert "backslashes were swallowed" in str(exc)
 
 
-def test_public_repo_without_token(monkeypatch):
-    src = GitHubSource("demo/public", "", Path("D:/unused-cache"), ttl=0)
+def test_public_repo_without_token(tmp_path: Path, monkeypatch):
+    src = GitHubSource("demo/public", "", tmp_path, ttl=0)
     seen: list[str] = []
 
     def fake_api(path: str):
