@@ -95,10 +95,18 @@ vault-mcp --check
 | --- | --- | --- |
 | `GITHUB_BRANCH` | 仓库默认分支 | 指定分支时填 |
 | `VAULT_MCP_SYNC_TTL` | `300` | 增量同步间隔（秒），`0` 表示每次调用都检查远端 |
-| `VAULT_MCP_CACHE_DIR` | `~/.cache/vault-mcp/` | 本地缓存目录 |
+| `VAULT_DIR` | Windows 有 D 盘时 `D:\vault-mcp`，否则 `~\vault-mcp` | 远程知识库的本地存放根目录，每个仓库单独建一个以仓库名命名的子目录 |
 | `VAULT_MCP_EXCLUDE` | 空 | 不想让 Agent 读到的路径前缀，逗号分隔 |
 
-**拉取机制**：首次运行通过 GitHub API 把仓库里所有 `.md` 拉到本机缓存目录；之后每次同步先比对远端文件 SHA，**只下载改动过的文件**；检索一律读本地缓存，所以不会每次提问都打 API、不吃速率限制、断网也能搜。缓存坏了直接删目录，下次会自动重建。
+**拉取机制**：首次运行通过 GitHub API 把仓库里所有 `.md` 拉到本机存放目录；之后每次同步先比对远端文件 SHA，**只下载改动过的文件**；检索一律读本地文件，所以不会每次提问都打 API、不吃速率限制、断网也能搜。缓存坏了直接删对应仓库目录，下次会自动重建。
+
+**指定存放位置（三种方式，优先级从高到低）**：
+
+1. 启动参数 `--vault-dir`：在 MCP 配置的 `args` 里加 `"--vault-dir", "D:\\我的知识库缓存"`
+2. 环境变量 `VAULT_DIR`：在 `env` 里加 `"VAULT_DIR": "D:\\我的知识库缓存"`
+3. 都不填走默认：Windows 有 D 盘 → `D:\vault-mcp\`，其他系统 → `~\vault-mcp\`
+
+实际每个仓库会落在 `<存放根目录>\<仓库名>\`，例如默认配置下 `xoitao/personal-knowledge-base` 落在 `D:\vault-mcp\personal-knowledge-base\`（内含 `files\` 和 `manifest.json`）。
 
 > 两个模式的环境变量都填时，**`VAULT_PATH` 优先**（本地直读更快）。
 
@@ -107,6 +115,7 @@ vault-mcp --check
 ```bash
 vault-mcp --check            # 检查配置并统计可读到的笔记数
 vault-mcp --sync             # GitHub 模式下强制增量同步一次
+vault-mcp --check --vault-dir "D:\vault-mcp"   # 指定知识库存放位置
 ```
 
 ---
@@ -134,7 +143,7 @@ vault-mcp --sync             # GitHub 模式下强制增量同步一次
 }
 ```
 
-**GitHub 知识库模式：**
+**GitHub 知识库模式（默认存到 `D:\vault-mcp\<仓库名>`）：**
 
 ```json
 {
@@ -151,6 +160,26 @@ vault-mcp --sync             # GitHub 模式下强制增量同步一次
   }
 }
 ```
+
+**想自定义存放位置**，在 `args` 里加 `--vault-dir`：
+
+```json
+{
+  "mcpServers": {
+    "vault": {
+      "type": "stdio",
+      "command": "vault-mcp",
+      "args": ["--vault-dir", "D:\\我的知识库缓存"],
+      "env": {
+        "GITHUB_REPO": "yourname/your-knowledge-base",
+        "GITHUB_TOKEN": "你的只读token"
+      }
+    }
+  }
+}
+```
+
+（也可以在 `env` 里改用 `"VAULT_DIR": "D:\\我的知识库缓存"`，效果相同。）
 
 > ⚠️ **Windows 路径注意**：JSON 里的反斜杠要写成双份（`\\`），例如 `C:\\Users\\yourname\\notes`；也可以直接写正斜杠 `C:/Users/yourname/notes`。
 
@@ -187,7 +216,7 @@ vault-mcp --sync             # GitHub 模式下强制增量同步一次
   ```json
   "VAULT_MCP_EXCLUDE": "私密/,20-Areas 领域/生活/账号与密码.md"
   ```
-- 想清空本机缓存（GitHub 模式）：删除 `~/.cache/vault-mcp/` 下对应仓库的目录即可
+- 想清空本机缓存（GitHub 模式）：删除 `VAULT_DIR`（默认 `D:\vault-mcp\`）下对应仓库的目录即可
 
 ---
 
